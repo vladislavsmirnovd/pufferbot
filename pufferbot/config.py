@@ -19,10 +19,15 @@ CONFIG_FILE = Path("config.toml")
 class LLMSettings(BaseModel):
     base_url: str = "http://127.0.0.1:11434"
     api: Literal["ollama", "openai"] = "ollama"
-    model: str = "qwen3:4b"
+    model: str = "qwen3:4b-instruct"  # по итогам бенчмарка, docs/BENCH.md
     fallback_model: str = ""
     timeout_s: float = Field(5.0, gt=0)
     deadline_s: float = Field(6.5, gt=0)
+    temperature: float = Field(0.4, ge=0)
+    top_p: float = Field(0.9, gt=0, le=1)
+    num_predict: int = Field(80, gt=0)
+    # true — JSON-схема ответа (format в Ollama); false — свободный текст со stop="]" (SPEC п. 5.3).
+    structured: bool = False
 
 
 class GameSettings(BaseModel):

@@ -209,7 +209,7 @@ Auto и Suggest доступны только в приватной комнат
 [llm]
 base_url = "http://127.0.0.1:11434"
 api = "ollama"            # "ollama" | "openai"
-model = "qwen3:4b"        # уточнить по итогам бенчмарка
+model = "qwen3:4b-instruct"  # выбрано в Фазе 1, см. docs/BENCH.md
 fallback_model = ""
 timeout_s = 5.0
 deadline_s = 6.5          # к этому моменту отвечаем лучшим, что есть

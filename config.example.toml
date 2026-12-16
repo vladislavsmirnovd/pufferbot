@@ -5,10 +5,14 @@
 [llm]
 base_url = "http://127.0.0.1:11434"
 api = "ollama"            # "ollama" | "openai"
-model = "qwen3:4b"        # уточнить по итогам бенчмарка
+model = "qwen3:4b-instruct"  # по итогам бенчмарка (docs/BENCH.md); "qwen3:4b" — гибрид с размышлениями
 fallback_model = ""
 timeout_s = 5.0
 deadline_s = 6.5          # к этому моменту отвечаем лучшим, что есть
+temperature = 0.4
+top_p = 0.9
+num_predict = 80
+structured = false        # true — JSON-схема ответа (Ollama format), false — stop="]" и разбор текста
 
 [game]
 url = "https://krillion.io"

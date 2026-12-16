@@ -1,0 +1,34 @@
+# Тестовые вопросы в стиле Krillion для pufferbot.bench (SPEC п. 4, Фаза 1).
+# Формат: вопрос [|| полный список правильных ответов через ";", варианты одного ответа через "/"].
+# Для вопросов со списком точность считается автоматически; остальные проверяются вручную.
+# Первые 4 — реальные вопросы из разведки (docs/GAME_NOTES.md).
+Name a job with median annual pay over $100,000 in the US
+Name a term used in tennis
+Name a team sport (no esports, board games or card games)
+Name an African country with more than 20 million people
+Name a country ending in -ia || Albania; Algeria; Armenia; Australia; Austria; Bolivia; Bulgaria; Cambodia; Colombia; Croatia; Czechia; Estonia; Ethiopia; Gambia/The Gambia; Georgia; India; Indonesia; Latvia; Liberia; Lithuania; Malaysia; Mauritania; Micronesia; Mongolia; Namibia; Nigeria; North Macedonia/Macedonia; Romania; Russia; Saint Lucia/St Lucia; Saudi Arabia; Serbia; Slovakia; Slovenia; Somalia; Syria; Tanzania; Tunisia; Zambia
+Name a chemical element with a one-letter symbol || Hydrogen/H; Boron/B; Carbon/C; Nitrogen/N; Oxygen/O; Fluorine/F; Phosphorus/P; Sulfur/Sulphur/S; Potassium/K; Vanadium/V; Yttrium/Y; Iodine/I; Tungsten/W; Uranium/U
+Name a planet in our solar system || Mercury; Venus; Earth; Mars; Jupiter; Saturn; Uranus; Neptune
+Name a US state that starts with M || Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana
+Name a continent || Africa; Antarctica; Asia; Australia/Oceania; Europe; North America; South America
+Name a noble gas || Helium; Neon; Argon; Krypton; Xenon; Radon; Oganesson
+Name a member of the Beatles || John Lennon/Lennon/John; Paul McCartney/McCartney/Paul; George Harrison/Harrison/George; Ringo Starr/Ringo/Starr; Pete Best; Stuart Sutcliffe
+Name a country that borders Germany || Denmark; Poland; Czech Republic/Czechia; Austria; Switzerland; France; Luxembourg; Belgium; Netherlands/The Netherlands/Holland
+Name a Hogwarts house || Gryffindor; Hufflepuff; Ravenclaw; Slytherin
+Name a color of the rainbow || Red; Orange; Yellow; Green; Blue; Indigo; Violet/Purple
+Name one of the Great Lakes || Superior/Lake Superior; Michigan/Lake Michigan; Huron/Lake Huron; Erie/Lake Erie; Ontario/Lake Ontario
+Name a G7 country || Canada; France; Germany; Italy; Japan; United Kingdom/UK/Britain/Great Britain; United States/USA/US/United States of America/America
+Name a Pixar movie
+Name a dog breed
+Name a famous painter
+Name a programming language
+Name something you find in a kitchen
+Name a Marvel superhero
+Name an animal that lives in the ocean
+Name a musical instrument with strings
+Name a word that rhymes with cat
+Name a bone in the human body
+Name a German car brand
+Name a Shakespeare play
+Name a vegetable that grows underground
+Name an Olympic sport
