@@ -1,0 +1,28 @@
+# Скопируйте в config.toml и правьте под себя. config.toml не коммитится.
+# Любой параметр можно переопределить переменной окружения:
+#   PUFFERBOT_<СЕКЦИЯ>__<КЛЮЧ>, например PUFFERBOT_LLM__MODEL=gemma3:4b
+
+[llm]
+base_url = "http://127.0.0.1:11434"
+api = "ollama"            # "ollama" | "openai"
+model = "qwen3:4b"        # уточнить по итогам бенчмарка
+fallback_model = ""
+timeout_s = 5.0
+deadline_s = 6.5          # к этому моменту отвечаем лучшим, что есть
+
+[game]
+url = "https://krillion.io"
+profile_dir = ".browser-profile"
+max_retries = 3
+
+[bot]
+mode = "suggest"          # "off" | "suggest" | "auto"; по умолчанию НЕ auto
+rarity = 0.3
+
+[panel]
+host = "127.0.0.1"
+port = 8765
+
+[recon]
+log_file = "recon_log.jsonl"
+snapshots_dir = "recon_snapshots"
