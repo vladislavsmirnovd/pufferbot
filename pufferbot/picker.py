@@ -1,9 +1,6 @@
 """AnswerPicker: выбор ответа из кандидатов (SPEC п. 7.2, шаг 3).
 
 - исключает уже названные в категории (свои и чужие) и уже отправленные мной;
-- откладывает «похоже, уже названные»: игра дописывает ответ до канонического вида
-  («tennis» → «doubles tennis»), поэтому кандидат, чьи слова целиком входят в названный ответ
-  (или наоборот), почти наверняка получит «already said». Такие берутся в последнюю очередь;
 - проверяет простые буквенные условия вопроса («ending in -ia», «starts with M», «5 letters»);
   если не подошёл ни один кандидат — берёт кандидатов как есть (решение пользователя 2026-12-17);
 - выбирает по слайдеру редкости: 0 — самый частый, 1 — самый редкий.
@@ -15,7 +12,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from pufferbot.text import answer_tokens, normalize_answer, same_answer_likely
+from pufferbot.text import normalize_answer
 
 Rule = Callable[[str], bool]
 
@@ -80,7 +77,6 @@ class AnswerPicker:
         self._cand_keys: set[str] = set()
         self.used: dict[str, str] = {}   # нормализованный → как назвали (кем угодно)
         self.sent: dict[str, str] = {}   # нормализованный → как отправил я
-        self._used_tokens: list[frozenset[str]] = []
 
     # ---------- учёт ----------
     def add_candidates(self, items: Iterable[str]) -> int:
@@ -95,9 +91,8 @@ class AnswerPicker:
 
     def mark_used(self, answer: str) -> None:
         key = normalize_answer(answer)
-        if key and key not in self.used:
-            self.used[key] = answer
-            self._used_tokens.append(answer_tokens(answer))
+        if key:
+            self.used.setdefault(key, answer)
 
     def mark_sent(self, answer: str) -> None:
         key = normalize_answer(answer)
@@ -112,30 +107,18 @@ class AnswerPicker:
     def passes(self, answer: str) -> bool:
         return all(rule(answer) for rule in self.rules)
 
-    def likely_used(self, answer: str) -> bool:
-        """Похоже на уже названный ответ (с учётом канонизации игры), но не совпадает точно.
-        Отказ «no echo» сюда не относится: если нет «ball», «tennis ball» может быть."""
-        tokens = answer_tokens(answer)
-        return any(same_answer_likely(tokens, used) for used in self._used_tokens)
-
-    def split(self) -> tuple[list[str], list[str]]:
-        """(чистые, похоже_названные) среди не названных и не отправленных, с буквенным фильтром."""
+    def remaining(self) -> list[str]:
         fresh = [
             c for c in self.candidates
             if (k := normalize_answer(c)) not in self.used and k not in self.sent
         ]
-        if self.rules:
-            fresh = [c for c in fresh if self.passes(c)] or fresh  # не подошёл никто — как есть
-        clean = [c for c in fresh if not self.likely_used(c)]
-        return clean, [c for c in fresh if c not in clean]
+        if not self.rules:
+            return fresh
+        good = [c for c in fresh if self.passes(c)]
+        return good or fresh  # не подошёл никто — берём как есть
 
-    def remaining(self) -> list[str]:
-        clean, likely = self.split()
-        return clean + likely
-
-    def next(self, include_likely: bool = False) -> str | None:
-        """Кандидат по слайдеру редкости среди чистых; похоже_названные — только если разрешено."""
-        clean, likely = self.split()
-        if clean:
-            return clean[round(self.rarity * (len(clean) - 1))]
-        return likely[0] if include_likely and likely else None
+    def next(self) -> str | None:
+        options = self.remaining()
+        if not options:
+            return None
+        return options[round(self.rarity * (len(options) - 1))]

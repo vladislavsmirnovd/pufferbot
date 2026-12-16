@@ -11,7 +11,7 @@ const RESULT = {
   timeout: ["нет ответа игры", "warn"], refused: ["ввод не выполнен", "bad"],
 };
 const REASON = { not_found: "нет в списке игры (no echo)", duplicate: "уже называли", other: "" };
-const TAG = { used: "назван", sent: "отправлен", skip: "не по буквам", likely: "похоже, назван" };
+const TAG = { used: "назван", sent: "отправлен", skip: "не по буквам" };
 
 let port = null;
 let snap = null;   // последнее состояние с сервера (type: "panel")
@@ -89,11 +89,11 @@ function render() {
     const box = $("cands");
     box.replaceChildren();
     sendable = [];
-    // Сверху — подходящие (в порядке модели), ниже — не по буквам и похожие на названные, внизу — названные.
-    const rank = { ok: 0, skip: 1, likely: 2, sent: 3, used: 3 };
+    // Сверху — подходящие (в порядке модели), ниже — не подходящие по буквам, внизу — уже названные.
+    const rank = { ok: 0, skip: 1, sent: 2, used: 2 };
     const ordered = [...cands].sort((a, b) => rank[a.status] - rank[b.status]);
     for (const c of ordered) {
-      const ok = canSend && (c.status === "ok" || c.status === "skip" || c.status === "likely");
+      const ok = canSend && (c.status === "ok" || c.status === "skip");
       const b = document.createElement("button");
       b.className = `cand ${c.status}${c.next ? " next" : ""}`;
       b.disabled = !ok;

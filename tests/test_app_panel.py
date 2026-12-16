@@ -90,25 +90,3 @@ def test_panel_state(tmp_path: Path) -> None:
     app.watcher.state = _state(True, "Room AB: public")
     st = app.panel_state()
     assert st["effective"] == "off" and not st["can_send"]
-
-
-def test_auto_skips_likely_used_until_last(tmp_path: Path) -> None:
-    """Auto: похожий на названный («Tennis» при «doubles tennis») — только после всех остальных."""
-    app = App(Settings(bot={"mode": "auto", "turns_log": tmp_path / "t.jsonl"}, game={"max_retries": 0}),
-              origin="chrome-extension://x")
-    app.watcher.state = _state(my_turn=True)
-    app.picker = AnswerPicker("Name a team sport", 0.0)
-    app.picker.add_candidates(["Tennis", "Volleyball"])
-    app.picker.mark_used("doubles tennis")
-    tried: list[str] = []
-
-    async def fake_attempt(picker: AnswerPicker, answer: str) -> tuple[str, None]:
-        picker.mark_sent(answer)
-        tried.append(answer)
-        return ("accepted" if answer == "Tennis" else "rejected"), None
-
-    app._attempt = fake_attempt  # type: ignore[method-assign]
-    asyncio.run(app._turn_loop_inner())
-    assert tried == ["Volleyball", "Tennis"]
-    st = app.panel_state()
-    assert {c["text"]: c["status"] for c in st["candidates"]} == {"Tennis": "sent", "Volleyball": "sent"}

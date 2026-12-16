@@ -140,8 +140,6 @@ class App:
                 status = "sent"
             elif key in p.used:
                 status = "used"
-            elif p.likely_used(c):
-                status = "likely"  # похоже на уже названный (игра дописывает ответы)
             elif p.rules and not p.passes(c):
                 status = "skip"  # не подходит по буквенному условию вопроса
             else:
@@ -417,19 +415,15 @@ class App:
             if answer is None:
                 if self._llm_running():
                     await self._wait_change(version, self.settings.llm.timeout_s)
-                    continue
-                if self._extra_requests < max_extra:
+                elif self._extra_requests < max_extra:
                     self._extra_requests += 1
                     self._note(f"Кандидаты кончились — новый запрос к LLM ({self._extra_requests}/{max_extra})")
                     self._request()
-                    continue
-                # Последний шанс: похожие на уже названные (вдруг игра считает их разными).
-                answer = picker.next(include_likely=True)
-                if answer is None:
+                else:
                     self._note("Кандидаты и запросы к LLM кончились", logging.WARNING)
                     return
-            clean, _ = picker.split()
-            if len(clean) <= 1 and not self._llm_running() and self._extra_requests < max_extra:
+                continue
+            if len(picker.remaining()) <= 1 and not self._llm_running() and self._extra_requests < max_extra:
                 self._extra_requests += 1
                 self._request()  # заранее, пока идёт попытка
             kind, _ = await self._attempt(picker, answer)
