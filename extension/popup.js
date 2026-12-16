@@ -6,6 +6,8 @@ async function refresh() {
   $("conn").textContent = s.connected ? "подключён" : "нет связи";
   $("conn").className = s.connected ? "ok" : "bad";
   for (const k of ["tabs", "sent", "queued", "dropped"]) $(k).textContent = s[k];
+  $("ver").textContent = "v" + s.version;
+  $("err").textContent = s.connected ? "" : (s.lastError || (s.tabs ? "" : "нет открытых вкладок krillion.io — обновите вкладку игры"));
   if (document.activeElement !== $("url")) $("url").value = s.serverUrl;
 }
 

@@ -164,3 +164,48 @@ def test_public_room_stays_off(tmp_path: Path) -> None:
 def test_pause_hotkey(tmp_path: Path) -> None:
     sent, app = _run(tmp_path, "private. Make room public", pause=True)
     assert sent == [] and app.requested_mode == "off"
+
+
+def test_server_started_after_page(tmp_path: Path) -> None:
+    """Вкладка игры открыта раньше сервера: расширение должно подключиться само."""
+    settings = Settings(bot={"mode": "suggest", "turns_log": tmp_path / "turns.jsonl"})
+    app = App(settings, solver=Solver(settings.llm, client=_fake_llm()), origin=extension_origin())
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(build_server(app, read_stdin=False),
+                                           host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+
+    async def scenario() -> bool:
+        async with async_playwright() as pw:
+            try:
+                ctx = await pw.chromium.launch_persistent_context(
+                    str(tmp_path / "profile"), channel="chromium", headless=True,
+                    args=[f"--disable-extensions-except={EXTENSION_DIR}", f"--load-extension={EXTENSION_DIR}"],
+                )
+            except PlaywrightError as exc:
+                pytest.skip(f"Chromium недоступен: {exc}")
+            try:
+                sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event("serviceworker")
+                await sw.evaluate(f"chrome.storage.local.set({{serverUrl: 'ws://127.0.0.1:{port}/ws/ext'}})")
+                await ctx.route("https://krillion.io/**", lambda r: r.fulfill(
+                    status=200, content_type="text/html",
+                    body=FAKE_GAME.replace("__PRIVACY__", "private. Make room public")))
+                page = await ctx.new_page()
+                await page.goto("https://krillion.io/party/TEST")
+                await asyncio.sleep(2.5)       # сервера ещё нет — попытки подключения падают
+                assert not await sw.evaluate("state.connected")
+                thread.start()                 # теперь сервер появился
+                for _ in range(160):           # переподключение с паузой до 5 с
+                    if app.watcher.state.privacy:
+                        return True
+                    await asyncio.sleep(0.05)
+                return False
+            finally:
+                await ctx.close()
+
+    try:
+        assert asyncio.run(scenario()), "расширение не подключилось к серверу, запущенному позже вкладки"
+    finally:
+        server.should_exit = True
+        if thread.is_alive():
+            thread.join(5)

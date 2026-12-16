@@ -150,10 +150,19 @@
     } catch (_) {
       return null; // расширение перезагружено — контекст недействителен
     }
-    port.onDisconnect.addListener(() => { port = null; });
+    port.onDisconnect.addListener(() => {
+      // Service worker засыпает или перезапускается — переподключаемся сами. Если расширение
+      // перезагружено, connect() бросит исключение и цикл остановится.
+      port = null;
+      setTimeout(connect, 1000);
+    });
     port.onMessage.addListener(onMessage);
     return port;
   };
+  // Пульс: не даёт service worker заснуть (Chrome усыпляет его через ~30 с без событий),
+  // пока открыта вкладка игры; заодно будит переподключение к серверу.
+  const HEARTBEAT_MS = 20000;
+  setInterval(() => send({ type: "hb" }), HEARTBEAT_MS);
   const send = (msg) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const p = connect();

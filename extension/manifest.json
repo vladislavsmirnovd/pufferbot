@@ -1,23 +1,36 @@
 {
   "manifest_version": 3,
   "name": "PufferBot",
-  "version": "0.0.0",
+  "version": "0.2.0",
   "description": "PufferBot для Puffer Party на krillion.io: читает страницу игры и связывается с локальной программой.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3JbXElogymt/ymtjl2NI6rm0tZorhPgPXSWlqtHG1k9sPr/kmFlBwJjS5dJ31ZeQ4+4bV3RGlkB7kKL/fdW+Gby09hALYuHDYk7G7cS2uwVr/mrYgp0Tg0D/f6Qhc3lsc0MUrc8HrndUJDMDohF8Y2sXuIq3YVpkJvPclWELnm+kS2jV0VLprZFHbwQ1R80FliW1PvwOkx+NKOrc5hH/pJKgsA3j9LMbagKh1wfqCZ6yzOirhcVCOxnyAGnpiE514gv8nsia80XIkITK68Z0PIkxb9T46GugRMjy5o1zQQEXVchZ0mBcg0Ok6g235jE9QMD+m3AhC4XsZ+hUbFyWYwIDAQAB",
-  "permissions": ["storage", "activeTab"],
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
   "host_permissions": [
     "https://krillion.io/*",
     "https://*.krillion.io/*",
     "http://127.0.0.1/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://krillion.io/*", "https://*.krillion.io/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://krillion.io/*",
+        "https://*.krillion.io/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start",
       "all_frames": true
     }
   ],
-  "action": { "default_title": "PufferBot", "default_popup": "popup.html" }
+  "action": {
+    "default_title": "PufferBot",
+    "default_popup": "popup.html"
+  }
 }

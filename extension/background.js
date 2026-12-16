@@ -9,7 +9,7 @@ const MAX_QUEUE = 2000;
 const QUEUE_TTL_MS = 10000;
 const PING_MS = 20000;
 
-const state = { connected: false, serverUrl: DEFAULT_SERVER, sent: 0, dropped: 0 };
+const state = { connected: false, serverUrl: DEFAULT_SERVER, sent: 0, dropped: 0, lastError: null };
 const ports = new Set();
 let ws = null;
 let queue = [];
@@ -24,13 +24,15 @@ async function connectWs() {
   state.serverUrl = serverUrl || DEFAULT_SERVER;
   try {
     ws = new WebSocket(state.serverUrl);
-  } catch (_) {
+  } catch (e) {
+    state.lastError = `WebSocket: ${(e && e.message) || e}`;
     ws = null;
     scheduleReconnect();
     return;
   }
   ws.onopen = () => {
     state.connected = true;
+    state.lastError = null;
     backoff = 1000;
     wsSend({ type: "hello", version: chrome.runtime.getManifest().version });
     drain();
@@ -42,7 +44,11 @@ async function connectWs() {
     if (msg.type === "bot") lastBot = msg;
     for (const p of ports) p.postMessage(msg); // config, bot, type — во все вкладки игры
   };
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    if (state.connected || !state.lastError) {
+      state.lastError = `закрыто: код ${ev.code}${ev.reason ? ", " + ev.reason : ""}` +
+        (ev.code === 1006 ? " (сервер не запущен или отклонил подключение)" : "");
+    }
     state.connected = false;
     ws = null;
     // Сервер ушёл — бот на странице выключается, пока не придёт новый режим.
@@ -104,6 +110,7 @@ chrome.runtime.onConnect.addListener((port) => {
   ports.add(port);
   port.onDisconnect.addListener(() => ports.delete(port));
   port.onMessage.addListener((msg) => {
+    if (msg.type === "hb") { connectWs(); return; } // пульс вкладки: не пересылаем
     if (msg.type === "snap-request") { snapshot(port); return; }
     forward({ ...msg, tab: port.sender.tab.id, frameId: port.sender.frameId });
   });
@@ -115,7 +122,8 @@ chrome.runtime.onConnect.addListener((port) => {
 // Всплывающее окно: статус и адрес сервера.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "status") {
-    sendResponse({ ...state, queued: queue.length, tabs: ports.size });
+    sendResponse({ ...state, queued: queue.length, tabs: ports.size,
+                   version: chrome.runtime.getManifest().version });
   } else if (msg.type === "set-server") {
     chrome.storage.local.set({ serverUrl: msg.url || DEFAULT_SERVER }).then(() => {
       if (ws) ws.close();
