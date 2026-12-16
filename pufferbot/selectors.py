@@ -1,28 +1,58 @@
 """ВСЕ CSS/DOM-селекторы и DOM-признаки игры — только здесь (Конституция, ст. VI.1).
 
-Заполняется по итогам Фазы 0 строго по реальным логам и снапшотам
-(Конституция, ст. VII.1). Пока разведка не проведена, значения не заданы:
-код, который их использует, должен считать None «неизвестно» и ничего не делать.
-Источник каждого селектора указывается в docs/GAME_NOTES.md.
+Значения — только из реальных логов и снапшотов разведки (Конституция, ст. VII.1);
+источник и подробности — docs/GAME_NOTES.md (сессия S2, 2026-12-17).
+None означает «не наблюдалось»: код, который использует такой селектор, должен
+считать его неизвестным и ничего не делать.
 """
 
 from __future__ import annotations
 
-# Текст текущего вопроса (prompt).
-QUESTION: str | None = None
-# Поле ввода ответа.
-ANSWER_INPUT: str | None = None
-# Кнопка отправки, если ответ отправляется не по Enter.
-SUBMIT_BUTTON: str | None = None
-# Признак «фуга у меня» / мой ход.
-MY_TURN: str | None = None
-# Список ответов, уже названных в раунде.
+# Корень игры; атрибуты состояния ниже.
+ROOT: str | None = "div.ds-root.pf-root"
+ROOT_MODE_ATTR: str | None = "data-mode"    # lobby | round
+ROOT_PHASE_ATTR: str | None = "data-phase"  # preview | answering | feedback
+
+# Текст текущего вопроса (prompt) и метка категории (LOBBY / GET READY / CATEGORY N / GAME OVER).
+QUESTION: str | None = "div.ds-card div.prompt"
+CATEGORY_LABEL: str | None = "div.ds-prompt-count.pf-hud-label"
+
+# Поле ввода ответа и кнопка отправки (отправка также по Enter).
+ANSWER_INPUT: str | None = "div.ds-dock input.ds-input"
+SUBMIT_BUTTON: str | None = "div.ds-dock button.ds-dive-btn"
+
+# Места игроков. Поле ввода в чужой ход НЕ заблокировано.
+# Мой ход = MY_TURN_PLACEHOLDER у поля ввода ИЛИ моё место с классом hold.
+# Одного hold мало: после хлопка и новой категории фуга 4–6 с ни у кого не помечена hold, хотя ход уже назначен
+# (снапшот 20261217-014444: placeholder «your puffer — type!», hold нет).
+MY_SEAT: str | None = "div.pf-seat.me"
+MY_TURN: str | None = "div.pf-seat.me.hold"
+MY_TURN_PLACEHOLDER: str | None = "your puffer — type!"
+HOLDER_SEAT: str | None = "div.pf-seat.hold"
+SEAT_NAME: str | None = "b.pf-name"
+SEAT_SAY: str | None = "div.pf-say"          # реплика игрока у его места
+SAY_ACCEPTED_CLASS: str | None = "ok"
+SAY_REJECTED_CLASS: str | None = "bad"
+
+# Отдельного списка уже названных ответов нет; принятые видны в SEAT_SAY с классом ok.
 USED_ANSWERS: str | None = None
-# Сообщения «принято» / «не принято».
-ANSWER_ACCEPTED: str | None = None
-ANSWER_REJECTED: str | None = None
-# Признак приватной комнаты по коду (SPEC п. 7.4). None => комната считается публичной.
-PRIVATE_ROOM: str | None = None
+
+# Результат ответа.
+ANSWER_REJECTED: str | None = "div.ds-reject"   # “<ответ>”: no echo. keep going
+ANSWER_ACCEPTED: str | None = "div.pf-seat.me div.pf-say.ok"
+ANSWER_TIER: str | None = "div.pf-seat-in div.pf-rise"  # PLANKTON, …
+
+# Хлопок, статус, конец игры.
+SEAT_HIT: str | None = "div.pf-seat.hit"
+STATUS: str | None = "div.pf-status"
+GAME_WINNER: str | None = "div.pf-winner"
+ROUND_END: str | None = "div.ds-next-wrap.pf-round-end"
+
+# Видимость комнаты (SPEC п. 7.4). Публичная: aria-label="Room <код>: public".
+# Как выглядит приватная — не наблюдалось, поэтому признак приватности None:
+# пока он неизвестен, любая комната считается публичной (Конституция, ст. I.3).
+ROOM_PRIVACY: str | None = "button.pf-room-privacy"
+PRIVATE_ROOM_ARIA_SUFFIX: str | None = None
 
 
 def as_dict() -> dict[str, str | None]:
