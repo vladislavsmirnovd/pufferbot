@@ -1,7 +1,7 @@
 // PufferBot service worker: мост между content script на странице игры и локальной программой.
 // Сеть: только WebSocket на 127.0.0.1 (Конституция, ст. V).
 
-// По умолчанию совпадает с [panel] host/port в config.toml; меняется во всплывающем окне расширения.
+// По умолчанию совпадает с [panel] host/port в config.toml; меняется в боковой панели расширения.
 const DEFAULT_SERVER = "ws://127.0.0.1:8765/ws/ext";
 const MAX_QUEUE = 2000;
 // Очередь нужна только на короткие обрывы связи. Пока программа не запущена, ничего не копим:
@@ -10,11 +10,16 @@ const QUEUE_TTL_MS = 10000;
 const PING_MS = 20000;
 
 const state = { connected: false, serverUrl: DEFAULT_SERVER, sent: 0, dropped: 0, lastError: null };
-const ports = new Set();
+const ports = new Set();      // content script во вкладках игры
+const panelPorts = new Set(); // боковая панель (sidepanel.html)
 let ws = null;
 let queue = [];
 let lastConfig = null;
 let lastBot = null;
+let lastPanel = null;
+
+// Значок расширения открывает боковую панель рядом с игрой.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 let reconnectTimer = null;
 let backoff = 1000;
 
@@ -40,6 +45,11 @@ async function connectWs() {
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === "panel") { // состояние для боковой панели — только ей
+      lastPanel = msg;
+      for (const p of panelPorts) p.postMessage(msg);
+      return;
+    }
     if (msg.type === "config") lastConfig = msg;
     if (msg.type === "bot") lastBot = msg;
     for (const p of ports) p.postMessage(msg); // config, bot, type — во все вкладки игры
@@ -54,7 +64,9 @@ async function connectWs() {
     // Сервер ушёл — бот на странице выключается, пока не придёт новый режим.
     lastBot = { type: "bot", mode: "off" };
     for (const p of ports) p.postMessage(lastBot);
-    if (ports.size) scheduleReconnect(); // нет вкладок игры — не переподключаемся
+    lastPanel = null;
+    for (const p of panelPorts) p.postMessage({ type: "panel-gone" });
+    if (ports.size || panelPorts.size) scheduleReconnect(); // никого нет — не переподключаемся
   };
   ws.onerror = () => {}; // за ним всегда следует onclose
 }
@@ -106,12 +118,14 @@ async function snapshot(port) {
 }
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === "pufferbot-panel") { connectPanel(port); return; }
   if (port.name !== "pufferbot" || !port.sender.tab) return;
   ports.add(port);
   port.onDisconnect.addListener(() => ports.delete(port));
   port.onMessage.addListener((msg) => {
     if (msg.type === "hb") { connectWs(); return; } // пульс вкладки: не пересылаем
     if (msg.type === "snap-request") { snapshot(port); return; }
+    if (msg.type === "cmd") return; // команды боту — только из панели, не со страницы игры
     forward({ ...msg, tab: port.sender.tab.id, frameId: port.sender.frameId });
   });
   if (lastConfig) port.postMessage(lastConfig);
@@ -119,7 +133,25 @@ chrome.runtime.onConnect.addListener((port) => {
   connectWs();
 });
 
-// Всплывающее окно: статус и адрес сервера.
+// Боковая панель: принимаем только страницу самого расширения (sidepanel.html), а не content script
+// со страницы игры. Команды не ставятся в очередь: команда, отданная без связи, не должна
+// сработать позже, когда ситуация в игре уже другая.
+function connectPanel(port) {
+  const s = port.sender;
+  if (s.id !== chrome.runtime.id || !s.url || !s.url.startsWith(chrome.runtime.getURL("sidepanel.html"))) {
+    port.disconnect();
+    return;
+  }
+  panelPorts.add(port);
+  port.onDisconnect.addListener(() => panelPorts.delete(port));
+  port.onMessage.addListener((msg) => {
+    if (msg && msg.type === "cmd" && !wsSend(msg)) port.postMessage({ type: "cmd-failed", cmd: msg.cmd });
+  });
+  if (lastPanel) port.postMessage(lastPanel);
+  connectWs();
+}
+
+// Боковая панель: статус соединения и адрес сервера.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "status") {
     sendResponse({ ...state, queued: queue.length, tabs: ports.size,

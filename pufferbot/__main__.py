@@ -1,7 +1,8 @@
 """Точка входа: uv run python -m pufferbot [--mode off|suggest|auto]
 
-Поднимает локальный сервер для расширения, прогревает модель и слушает команды в терминале
-(до панели управления в Фазе 3):  a — Auto, s — Suggest, o — Off, 1…9 — отправить кандидата.
+Поднимает локальный сервер для расширения и прогревает модель. Управление — в боковой панели
+расширения (значок PufferBot); запасной вариант — команды в терминале:
+a — Auto, s — Suggest, o — Off, 1…9 — отправить кандидата.
 """
 
 from __future__ import annotations
@@ -71,8 +72,8 @@ def main() -> None:
     app.requested_mode = args.mode
     log.info("PufferBot: режим %s, модель %s, сервер ws://%s:%d/ws/ext",
              args.mode, settings.llm.model, settings.panel.host, settings.panel.port)
-    log.info("Откройте krillion.io/party в Chrome с расширением PufferBot. "
-             "Бот работает только в приватной комнате. Пауза в окне игры: Ctrl+Shift+P.")
+    log.info("Откройте krillion.io/party в Chrome с расширением PufferBot; панель — по клику на значок "
+             "расширения. Бот работает только в приватной комнате. Пауза в окне игры: Ctrl+Shift+P.")
     uvicorn.run(build_server(app, sys.stdin.isatty()), host=settings.panel.host,
                 port=settings.panel.port, log_level="warning", ws_max_size=32 * 1024 * 1024)
 

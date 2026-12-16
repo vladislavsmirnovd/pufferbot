@@ -81,6 +81,8 @@ FAKE_GAME = """<!doctype html><html><body>
 
 def _fake_llm() -> httpx.AsyncClient:
     async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:4b-instruct"}, {"name": "qwen2.5:7b"}]})
         lines = [{"message": {"content": '["China", "Russia", "Bolivia", "Kenya"'}, "done": False},
                  {"message": {"content": ""}, "done": True, "eval_count": 10, "eval_duration": 10**8}]
         return httpx.Response(200, content="".join(json.dumps(x) + "\n" for x in lines).encode())
@@ -119,7 +121,7 @@ def _run(tmp: Path, privacy: str, pause: bool = False) -> tuple[list[str], App]:
                 sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event("serviceworker")
                 await sw.evaluate(f"chrome.storage.local.set({{serverUrl: 'ws://127.0.0.1:{port}/ws/ext'}})")
                 await ctx.route("https://krillion.io/**", lambda r: r.fulfill(
-                    status=200, content_type="text/html", body=FAKE_GAME.replace("__PRIVACY__", privacy)))
+                    status=200, content_type="text/html; charset=utf-8", body=FAKE_GAME.replace("__PRIVACY__", privacy)))
                 page = await ctx.new_page()
                 await page.goto("https://krillion.io/party/TEST")
                 for _ in range(100):  # расширение подключилось и прислало состояние
@@ -188,7 +190,7 @@ def test_server_started_after_page(tmp_path: Path) -> None:
                 sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event("serviceworker")
                 await sw.evaluate(f"chrome.storage.local.set({{serverUrl: 'ws://127.0.0.1:{port}/ws/ext'}})")
                 await ctx.route("https://krillion.io/**", lambda r: r.fulfill(
-                    status=200, content_type="text/html",
+                    status=200, content_type="text/html; charset=utf-8",
                     body=FAKE_GAME.replace("__PRIVACY__", "private. Make room public")))
                 page = await ctx.new_page()
                 await page.goto("https://krillion.io/party/TEST")
@@ -209,3 +211,75 @@ def test_server_started_after_page(tmp_path: Path) -> None:
         server.should_exit = True
         if thread.is_alive():
             thread.join(5)
+
+
+def test_side_panel(tmp_path: Path) -> None:
+    """Боковая панель: показывает вопрос и кандидатов, отправляет по клику (Suggest), включает Auto."""
+    settings = Settings(bot={"mode": "suggest", "rarity": 0.0, "turns_log": tmp_path / "turns.jsonl"})
+    app = App(settings, solver=Solver(settings.llm, client=_fake_llm()), origin=extension_origin())
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(build_server(app, read_stdin=False),
+                                           host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    ext_id = extension_origin().removeprefix("chrome-extension://")
+
+    async def scenario() -> dict[str, object]:
+        async with async_playwright() as pw:
+            try:
+                ctx = await pw.chromium.launch_persistent_context(
+                    str(tmp_path / "profile"), channel="chromium", headless=True,
+                    args=[f"--disable-extensions-except={EXTENSION_DIR}", f"--load-extension={EXTENSION_DIR}"],
+                )
+            except PlaywrightError as exc:
+                pytest.skip(f"Chromium недоступен: {exc}")
+            try:
+                sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event("serviceworker")
+                await sw.evaluate(f"chrome.storage.local.set({{serverUrl: 'ws://127.0.0.1:{port}/ws/ext'}})")
+                await ctx.route("https://krillion.io/**", lambda r: r.fulfill(
+                    status=200, content_type="text/html; charset=utf-8",
+                    body=FAKE_GAME.replace("__PRIVACY__", "private. Make room public")))
+                game = await ctx.new_page()
+                await game.goto("https://krillion.io/party/TEST")
+                panel = await ctx.new_page()
+                await panel.goto(f"chrome-extension://{ext_id}/sidepanel.html")
+                await panel.wait_for_selector("#sRoom.ok", timeout=10000)
+                out: dict[str, object] = {"room": await panel.text_content("#sRoom")}
+
+                await game.evaluate("(p) => startRound(p)", PROMPT)
+                await panel.wait_for_selector(".cand:not([disabled]) >> text=Russia", timeout=10000)
+                out["question"] = await panel.text_content("#question")
+                out["skip"] = await panel.locator(".cand.skip .t").all_text_contents()
+
+                await panel.click(".cand >> text=Russia")          # Suggest: отправка по клику
+                await panel.wait_for_selector("#lastBody >> text=no echo", timeout=5000)
+                out["last"] = await panel.text_content("#lastBody")
+                out["sent_class"] = await panel.get_attribute(".cand:has-text('Russia')", "class")
+
+                await panel.click("button[data-mode=auto]")        # Auto: бот сам добирает
+                await panel.wait_for_selector("#lastBody >> text=принят", timeout=5000)
+                out["sent"] = await game.evaluate("game.sent")
+                out["mode_on"] = await panel.get_attribute("button[data-mode=auto]", "class")
+
+                out["models"] = await panel.locator("#model option").all_text_contents()
+                await panel.fill("#rarity", "70")
+                await panel.dispatch_event("#rarity", "change")
+                await asyncio.sleep(0.3)
+                return out
+            finally:
+                await ctx.close()
+
+    try:
+        out = asyncio.run(scenario())
+    finally:
+        server.should_exit = True
+        thread.join(5)
+    assert out["room"] == "приватная"
+    assert out["question"] == PROMPT
+    assert set(out["skip"]) == {"China", "Kenya"}
+    assert "no echo" in str(out["last"]) and "sent" in str(out["sent_class"])
+    assert any(e["text"] == "Отказ: «Russia» — not_found" for e in app.events)
+    assert out["sent"] == ["Russia", "Bolivia"]
+    assert "on" in str(out["mode_on"]) and app.requested_mode == "auto"
+    assert app.rarity == pytest.approx(0.7)
+    assert out["models"] == ["qwen2.5:7b", "qwen3:4b-instruct"]
