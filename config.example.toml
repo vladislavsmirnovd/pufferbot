@@ -16,7 +16,7 @@ structured = false        # true — JSON-схема ответа (Ollama format
 
 [game]
 url = "https://krillion.io"
-max_retries = 3
+max_retries = 5           # доп. запросов к LLM за ход при отказах игры (SPEC п. 7.2)
 
 [bot]
 mode = "suggest"          # "off" | "suggest" | "auto"; по умолчанию НЕ auto

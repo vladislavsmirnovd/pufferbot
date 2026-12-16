@@ -32,7 +32,7 @@ class LLMSettings(BaseModel):
 
 class GameSettings(BaseModel):
     url: str = "https://krillion.io"
-    max_retries: int = Field(3, ge=0)
+    max_retries: int = Field(5, ge=0)  # доп. запросов к LLM за ход при отказах игры (SPEC п. 7.2)
 
 
 class BotSettings(BaseModel):
