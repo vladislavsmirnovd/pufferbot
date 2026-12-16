@@ -25,6 +25,7 @@ SUBMIT_BUTTON: str | None = "div.ds-dock button.ds-dive-btn"
 # Мой ход = MY_TURN_PLACEHOLDER у поля ввода ИЛИ моё место с классом hold.
 # Одного hold мало: после хлопка и новой категории фуга 4–6 с ни у кого не помечена hold, хотя ход уже назначен
 # (снапшот 20261217-014444: placeholder «your puffer — type!», hold нет).
+SEAT: str | None = "div.pf-seat"                # место игрока (пустые места — без имени)
 MY_SEAT: str | None = "div.pf-seat.me"
 MY_TURN: str | None = "div.pf-seat.me.hold"
 MY_TURN_PLACEHOLDER: str | None = "your puffer — type!"

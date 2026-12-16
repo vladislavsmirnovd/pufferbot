@@ -38,6 +38,7 @@ class GameSettings(BaseModel):
 class BotSettings(BaseModel):
     mode: Literal["off", "suggest", "auto"] = "suggest"
     rarity: float = Field(0.3, ge=0.0, le=1.0)
+    turns_log: Path = Path("logs/turns.jsonl")  # лог ходов: латентность и вердикты (SPEC п. 11.2)
 
 
 class PanelSettings(BaseModel):

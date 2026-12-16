@@ -14,6 +14,7 @@ const ports = new Set();
 let ws = null;
 let queue = [];
 let lastConfig = null;
+let lastBot = null;
 let reconnectTimer = null;
 let backoff = 1000;
 
@@ -37,14 +38,16 @@ async function connectWs() {
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
-    if (msg.type === "config") {
-      lastConfig = msg;
-      for (const p of ports) p.postMessage(msg);
-    }
+    if (msg.type === "config") lastConfig = msg;
+    if (msg.type === "bot") lastBot = msg;
+    for (const p of ports) p.postMessage(msg); // config, bot, type — во все вкладки игры
   };
   ws.onclose = () => {
     state.connected = false;
     ws = null;
+    // Сервер ушёл — бот на странице выключается, пока не придёт новый режим.
+    lastBot = { type: "bot", mode: "off" };
+    for (const p of ports) p.postMessage(lastBot);
     if (ports.size) scheduleReconnect(); // нет вкладок игры — не переподключаемся
   };
   ws.onerror = () => {}; // за ним всегда следует onclose
@@ -105,6 +108,7 @@ chrome.runtime.onConnect.addListener((port) => {
     forward({ ...msg, tab: port.sender.tab.id, frameId: port.sender.frameId });
   });
   if (lastConfig) port.postMessage(lastConfig);
+  if (lastBot) port.postMessage(lastBot);
   connectWs();
 });
 

@@ -21,6 +21,7 @@ max_retries = 5           # доп. запросов к LLM за ход при �
 [bot]
 mode = "suggest"          # "off" | "suggest" | "auto"; по умолчанию НЕ auto
 rarity = 0.3
+turns_log = "logs/turns.jsonl"   # лог ходов: латентность по этапам и вердикты игры
 
 [panel]
 host = "127.0.0.1"

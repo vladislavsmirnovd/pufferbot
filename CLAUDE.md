@@ -22,7 +22,9 @@
 Окружение — `uv` (Python 3.12, см. `.python-version`).
 ```sh
 uv sync                                # зависимости
+uv run python -m pufferbot              # бот (Фаза 2): a/s/o — режим, 1…9 — кандидат
 uv run python -m pufferbot.recon       # Фаза 0: сервер разведки (данные шлёт расширение)
+uv run python -m pufferbot.bench --models qwen3:4b-instruct   # Фаза 1: бенчмарк
 uv run playwright install chromium     # только для тестов
 uv run pytest                          # тесты (включая сквозной тест расширения)
 ```

@@ -1,6 +1,8 @@
 // PufferBot content script. Работает только на страницах krillion.io (см. manifest.json).
-// Фаза 0: разведка — пишет изменения DOM, действия пользователя и снапшоты по F8.
-// Только чтение DOM (Конституция, ст. II). Пароли и поля логина не записываются.
+// Режим задаёт локальный сервер при подключении (сообщение config):
+//   recon — разведка: изменения DOM, действия пользователя, снапшоты по F8;
+//   game  — игра: состояние страницы по селекторам из selectors.py, ввод ответа по команде.
+// Только чтение DOM и обычное поле ввода (Конституция, ст. II). Пароли и поля логина не записываются.
 (() => {
   if (window.__pufferbot) return;
   window.__pufferbot = true;
@@ -113,8 +115,24 @@
 
   // ---------- связь с service worker ----------
   let port = null;
+  let serverMode = null;  // null — ещё не знаем; "recon" | "game"
+  let pre = [];           // события разведки до прихода config
   const onMessage = (msg) => {
-    if (msg && msg.type === "snap") {
+    if (!msg) return;
+    if (msg.type === "config") {
+      serverMode = msg.mode;
+      if (serverMode === "recon") {
+        buf.push(...pre);
+        flush();
+      } else if (serverMode === "game") {
+        startGame(msg.selectors || {});
+      }
+      pre = [];
+      return;
+    }
+    if (msg.type === "bot") { botMode = msg.mode; return; }
+    if (msg.type === "type") { typeAnswer(msg); return; }
+    if (msg.type === "snap" && serverMode === "recon") {
       send({
         type: "snapshot",
         snap: msg.snap,
@@ -124,7 +142,6 @@
         state: collectState(),
       });
     }
-    // msg.type === "config": режим и селекторы от сервера (понадобятся в Фазе 2).
   };
   const connect = () => {
     if (port) return port;
@@ -163,8 +180,12 @@
   };
   const push = (ev) => {
     if (ev.t == null) ev.t = Date.now();
-    buf.push(ev);
-    if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
+    if (serverMode === "recon") {
+      buf.push(ev);
+      if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
+    } else if (serverMode === null && pre.length < 3000) {
+      pre.push(ev); // до config не знаем режим: держим, а в режиме game выбросим
+    }
   };
 
   // Склейка частых изменений одного элемента (таймеры, анимация фитиля).
@@ -186,6 +207,7 @@
 
   // ---------- MutationObserver ----------
   const obs = new MutationObserver((records) => {
+    if (serverMode === "game") { scheduleState(); return; }
     for (const r of records) {
       if (r.type === "characterData") {
         const el = r.target.parentElement;
@@ -219,6 +241,14 @@
 
   // ---------- действия пользователя: как отправляется ответ ----------
   window.addEventListener("keydown", (e) => {
+    // Пауза: мгновенно, ещё до ответа сервера (SPEC п. 6, Конституция, ст. III.5).
+    if (e.ctrlKey && e.shiftKey && e.code === "KeyP") {
+      e.preventDefault();
+      botMode = "off";
+      send({ type: "pause", t: Date.now() });
+      return;
+    }
+    if (serverMode !== "recon") return;
     if (e.key === "F8") {
       e.preventDefault();
       push({ k: "marker", what: "snapshot" });
@@ -233,6 +263,7 @@
   }, true);
 
   window.addEventListener("click", (e) => {
+    if (serverMode === "game") return;
     const t = e.target;
     push({ k: "click", p: path(t), a: attrs(t), text: clip(t.innerText || t.textContent, 80) });
   }, true);
@@ -253,6 +284,101 @@
       lastUrl = location.href;
     }
   }, 250);
+
+  // ---------- режим игры ----------
+  let S = null;            // селекторы от сервера
+  let privateRe = null;
+  let botMode = "off";     // режим бота от сервера; пауза ставит off локально и сразу
+  let lastState = "";
+  let stateTimer = null;
+
+  const q = (sel, root = document) => (sel ? root.querySelector(sel) : null);
+  const txt = (el) => (el ? clip(el.textContent, 300) : "");
+
+  const readState = () => {
+    const root = q(S.ROOT);
+    const input = q(S.ANSWER_INPUT);
+    const btn = q(S.SUBMIT_BUTTON);
+    const priv = q(S.ROOM_PRIVACY);
+    const seats = S.SEAT
+      ? Array.from(document.querySelectorAll(S.SEAT)).map((el) => {
+          const name = txt(q(S.SEAT_NAME, el));
+          if (!name) return null;
+          const say = q(S.SEAT_SAY, el);
+          return {
+            name,
+            me: !!(S.MY_SEAT && el.matches(S.MY_SEAT)),
+            hold: !!(S.HOLDER_SEAT && el.matches(S.HOLDER_SEAT)),
+            say: txt(say),
+            cls: say ? String(say.className) : "",
+          };
+        }).filter(Boolean)
+      : [];
+    return {
+      mode: root && S.ROOT_MODE_ATTR ? root.getAttribute(S.ROOT_MODE_ATTR) : null,
+      phase: root && S.ROOT_PHASE_ATTR ? root.getAttribute(S.ROOT_PHASE_ATTR) : null,
+      prompt: txt(q(S.QUESTION)),
+      category: txt(q(S.CATEGORY_LABEL)),
+      placeholder: input ? input.getAttribute("placeholder") : null,
+      busy: btn ? txt(btn) === "…" : false,
+      privacy: priv ? priv.getAttribute("aria-label") : null,
+      reject: txt(q(S.ANSWER_REJECTED)),
+      seats,
+    };
+  };
+
+  const emitState = () => {
+    stateTimer = null;
+    const st = readState();
+    const json = JSON.stringify(st);
+    if (json === lastState) return;
+    lastState = json;
+    send({ type: "state", t: Date.now(), state: st });
+  };
+  const scheduleState = () => { if (S && !stateTimer) stateTimer = setTimeout(emitState, 0); };
+
+  const startGame = (selectors) => {
+    S = selectors;
+    privateRe = S.PRIVATE_ROOM_ARIA_RE ? new RegExp(S.PRIVATE_ROOM_ARIA_RE) : null;
+    lastState = "";
+    scheduleState();
+  };
+
+  const isMyTurn = (st) =>
+    st.mode === "round" && st.phase === "answering" &&
+    ((S.MY_TURN_PLACEHOLDER && st.placeholder === S.MY_TURN_PLACEHOLDER) || st.seats.some((s) => s.me && s.hold));
+  const isPrivate = (st) => !!(privateRe && st.privacy && privateRe.test(st.privacy));
+
+  // Ввод ответа: обычное поле + кнопка SEND (или Enter), как человек (Конституция, ст. II.2).
+  // Перед вводом — собственная проверка: пауза, приватная комната, мой ход.
+  const typeAnswer = async (msg) => {
+    const reply = (ok, how) => send({ type: "typed", id: msg.id, ok, how, t: Date.now() });
+    if (serverMode !== "game" || !S) return reply(false, "not_game");
+    if (botMode === "off") return reply(false, "off");
+    const st = readState();
+    if (!isPrivate(st)) return reply(false, "not_private");
+    if (!isMyTurn(st)) return reply(false, "not_my_turn");
+    const input = q(S.ANSWER_INPUT);
+    if (!input) return reply(false, "no_input");
+    input.focus();
+    input.value = String(msg.answer || "");
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: input.value }));
+    await new Promise((r) => setTimeout(r, 0)); // дать странице обновить кнопку
+    if (botMode === "off") return reply(false, "off"); // пауза могла прийти за это время
+    const btn = q(S.SUBMIT_BUTTON);
+    if (btn && !btn.disabled) {
+      btn.click();
+      return reply(true, "button");
+    }
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      input.dispatchEvent(new KeyboardEvent(type, {
+        key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true,
+      }));
+    }
+    return reply(true, "enter");
+  };
+
+  connect(); // сразу узнать режим от сервера
 
   push({ k: "nav", url: location.href, top: window === window.top, load: true });
   window.addEventListener("load", () => setTimeout(() => {
