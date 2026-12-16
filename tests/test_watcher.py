@@ -111,3 +111,15 @@ def test_watcher_sequence() -> None:
     ev = w.update(GameState(t=3, prompt="Q2", placeholder="crab is up…",
                             seats=(Seat("ed", me=True, say="Mars", cls="pf-say on ok"), Seat("crab", hold=True)), **base))
     assert [type(e) for e in ev] == [Accepted, NewQuestion, TurnEnded]
+
+
+def test_canonical_text_replaces_typed() -> None:
+    """Если игра сначала покажет набранное «ball», а потом «tennis ball», запоминаются оба."""
+    from pufferbot.watcher import OtherAccepted, Seat
+
+    base = dict(mode="round", phase="answering", privacy="Room AB: private. Make room public", prompt="Q")
+    w = GameWatcher()
+    w.update(GameState(t=1, seats=(Seat("ed", me=True), Seat("crab", hold=True)), **base))
+    ev1 = w.update(GameState(t=2, seats=(Seat("ed", me=True), Seat("crab", say="ball", cls="pf-say on ok")), **base))
+    ev2 = w.update(GameState(t=3, seats=(Seat("ed", me=True), Seat("crab", say="tennis ball", cls="pf-say on ok")), **base))
+    assert [e.answer for e in ev1 + ev2 if isinstance(e, OtherAccepted)] == ["ball", "tennis ball"]
