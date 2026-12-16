@@ -4,6 +4,9 @@
 // По умолчанию совпадает с [panel] host/port в config.toml; меняется во всплывающем окне расширения.
 const DEFAULT_SERVER = "ws://127.0.0.1:8765/ws/ext";
 const MAX_QUEUE = 2000;
+// Очередь нужна только на короткие обрывы связи. Пока программа не запущена, ничего не копим:
+// события старше QUEUE_TTL_MS отбрасываются и на сервер не попадают.
+const QUEUE_TTL_MS = 10000;
 const PING_MS = 20000;
 
 const state = { connected: false, serverUrl: DEFAULT_SERVER, sent: 0, dropped: 0 };
@@ -29,7 +32,7 @@ async function connectWs() {
     state.connected = true;
     backoff = 1000;
     wsSend({ type: "hello", version: chrome.runtime.getManifest().version });
-    while (queue.length && wsSend(queue[0])) queue.shift();
+    drain();
   };
   ws.onmessage = (ev) => {
     let msg;
@@ -60,9 +63,20 @@ function wsSend(msg) {
   return true;
 }
 
+function dropStale() {
+  const cutoff = Date.now() - QUEUE_TTL_MS;
+  while (queue.length && queue[0].at < cutoff) { queue.shift(); state.dropped++; }
+}
+
+function drain() {
+  dropStale();
+  while (queue.length && wsSend(queue[0].msg)) queue.shift();
+}
+
 function forward(msg) {
   if (wsSend(msg)) return;
-  queue.push(msg);
+  queue.push({ msg, at: Date.now() });
+  dropStale();
   if (queue.length > MAX_QUEUE) { queue.shift(); state.dropped++; }
 }
 

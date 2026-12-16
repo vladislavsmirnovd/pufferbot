@@ -38,7 +38,10 @@ SAY_REJECTED_CLASS: str | None = "bad"
 USED_ANSWERS: str | None = None
 
 # Результат ответа.
-ANSWER_REJECTED: str | None = "div.ds-reject"   # “<ответ>”: no echo. keep going
+ANSWER_REJECTED: str | None = "div.ds-reject"
+# Причины отказа — подстроки текста ANSWER_REJECTED.
+REJECT_NOT_FOUND_TEXT: str | None = "no echo"        # “cs”: no echo. keep going
+REJECT_DUPLICATE_TEXT: str | None = "already said"   # “tennis”: already said (S3, снапшот 015254)
 ANSWER_ACCEPTED: str | None = "div.pf-seat.me div.pf-say.ok"
 ANSWER_TIER: str | None = "div.pf-seat-in div.pf-rise"  # PLANKTON, …
 
@@ -48,11 +51,13 @@ STATUS: str | None = "div.pf-status"
 GAME_WINNER: str | None = "div.pf-winner"
 ROUND_END: str | None = "div.ds-next-wrap.pf-round-end"
 
-# Видимость комнаты (SPEC п. 7.4). Публичная: aria-label="Room <код>: public".
-# Как выглядит приватная — не наблюдалось, поэтому признак приватности None:
-# пока он неизвестен, любая комната считается публичной (Конституция, ст. I.3).
+# Видимость комнаты (SPEC п. 7.4), aria-label у ROOM_PRIVACY:
+#   публичная, я не хост (S2): "Room QGVV: public"
+#   приватная, я хост   (S3): "Room JTMV: private. Make room public"
+# Приватная глазами НЕ хоста не наблюдалась. Если там другой текст, регулярка не совпадёт
+# и комната будет считаться публичной — безопасный исход (Конституция, ст. I.3).
 ROOM_PRIVACY: str | None = "button.pf-room-privacy"
-PRIVATE_ROOM_ARIA_SUFFIX: str | None = None
+PRIVATE_ROOM_ARIA_RE: str | None = r"^Room [A-Z0-9]+: private\b"
 
 
 def as_dict() -> dict[str, str | None]:

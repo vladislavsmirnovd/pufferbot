@@ -45,6 +45,11 @@ async def _scenario(port: int, profile: Path, recon: Recon) -> None:
         try:
             sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event("serviceworker")
             assert sw.url.startswith(extension_origin()), "ID расширения не совпал с ключом"
+            # Событие, «записанное» минуту назад, пока сервер не был запущен: не должно дойти.
+            await sw.evaluate(
+                "forward({type: 'events', frame: 'x', events: [{k: 'stale-marker'}]});"
+                "queue[queue.length - 1].at -= 60000;"
+            )
             await sw.evaluate(f"chrome.storage.local.set({{serverUrl: 'ws://127.0.0.1:{port}/ws/ext'}})")
 
             await ctx.route("https://krillion.io/**", lambda r: r.fulfill(
@@ -100,6 +105,7 @@ def test_extension_to_server(tmp_path: Path) -> None:
     assert "Name a country ending in -ia" in raw, "смена текста вопроса не записана"
     assert any(e["k"] == "enter" and e.get("value") == "Bolivia" for e in events)
     assert "hunter2" not in raw, "пароль попал в лог"
+    assert "stale-marker" not in raw, "устаревшее событие из очереди дошло до сервера"
 
     snaps = [e for e in events if e["k"] == "snapshot"]
     assert snaps, "снапшот по F8 не сделан"
