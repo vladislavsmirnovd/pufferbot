@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.4 ui-monospace, Menlo, monospace; background: #111; color: #ddd; width: 300px; margin: 0; padding: 12px; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  .ok { color: #6c6; } .bad { color: #e66; }
+  input { width: 100%; box-sizing: border-box; background: #222; color: #ddd; border: 1px solid #444; padding: 4px; font: inherit; }
+  button { margin-top: 6px; background: #333; color: #ddd; border: 1px solid #555; padding: 4px 8px; font: inherit; cursor: pointer; }
+  p { margin: 6px 0; } .hint { color: #888; }
+</style>
+</head>
+<body>
+  <h1>PufferBot</h1>
+  <p>Сервер: <span id="conn">…</span></p>
+  <p>Вкладок игры: <span id="tabs">0</span> · отправлено: <span id="sent">0</span> · в очереди: <span id="queued">0</span> · потеряно: <span id="dropped">0</span></p>
+  <label>Адрес сервера<input id="url"></label>
+  <button id="save">Сохранить</button>
+  <p class="hint">Открытие этого окна на вкладке игры разрешает скриншоты для снапшотов (F8).</p>
+  <script src="popup.js"></script>
+</body>
+</html>

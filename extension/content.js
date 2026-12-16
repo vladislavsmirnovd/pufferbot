@@ -1,12 +1,9 @@
-// Фаза 0: разведка. Внедряется во все фреймы через add_init_script.
-// Только читает DOM (Конституция, ст. II). Пароли и поля логина не логируются.
+// PufferBot content script. Работает только на страницах krillion.io (см. manifest.json).
+// Фаза 0: разведка — пишет изменения DOM, действия пользователя и снапшоты по F8.
+// Только чтение DOM (Конституция, ст. II). Пароли и поля логина не записываются.
 (() => {
-  if (window.__pufferRecon) return;
-  window.__pufferRecon = true;
-
-  const HOSTS = __PUFFER_HOSTS__; // подставляется из Python
-  const host = location.hostname;
-  if (!HOSTS.some((h) => host === h || host.endsWith("." + h))) return;
+  if (window.__pufferbot) return;
+  window.__pufferbot = true;
 
   const MAX_TEXT = 300;
   const MAX_HTML = 400;
@@ -14,6 +11,7 @@
   const COALESCE_MS = 200; // атрибуты/текст одного элемента — не чаще 5 раз/с
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "LINK", "META"]);
 
+  // ---------- вспомогательные ----------
   const clip = (s, n = MAX_TEXT) => {
     if (s == null) return "";
     s = String(s).replace(/\s+/g, " ").trim();
@@ -47,7 +45,7 @@
     return o;
   };
 
-  // Поле считается чувствительным, если это пароль/логин или оно в форме с паролем.
+  // Поле чувствительное, если это пароль/логин или оно в форме с паролем.
   const isSensitive = (el) => {
     if (!el || el.nodeType !== 1) return false;
     const type = (el.getAttribute("type") || "").toLowerCase();
@@ -76,7 +74,84 @@
     return { el: path(n), html: clip(n.outerHTML, MAX_HTML), text: clip(n.textContent) };
   };
 
-  // --- отправка в Python пачками ---
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
+  };
+
+  // Состояние страницы для снапшота. Значения чувствительных полей не сохраняются.
+  const collectState = () => {
+    let shadow = 0;
+    document.querySelectorAll("*").forEach((el) => { if (el.shadowRoot) shadow++; });
+    return {
+      url: location.href,
+      title: document.title,
+      active: document.activeElement ? path(document.activeElement) : null,
+      inputs: Array.from(
+        document.querySelectorAll('input, textarea, [contenteditable=""], [contenteditable=true]')
+      ).map((el) => ({
+        el: path(el),
+        type: el.getAttribute("type"),
+        placeholder: el.getAttribute("placeholder"),
+        value: isSensitive(el) ? null : ("value" in el ? el.value : el.innerText),
+        disabled: !!el.disabled,
+        readonly: !!el.readOnly,
+        focused: document.activeElement === el,
+        visible: visible(el),
+      })),
+      buttons: Array.from(document.querySelectorAll("button, [role=button], input[type=submit]"))
+        .filter(visible)
+        .map((el) => ({ el: path(el), text: clip(el.innerText || el.value, 60), disabled: !!el.disabled })),
+      canvases: Array.from(document.querySelectorAll("canvas"))
+        .map((c) => ({ el: path(c), w: c.width, h: c.height, visible: visible(c) })),
+      iframes: Array.from(document.querySelectorAll("iframe")).map((f) => f.src),
+      shadowRoots: shadow,
+      bodyTextLen: document.body ? document.body.innerText.length : 0,
+    };
+  };
+
+  // ---------- связь с service worker ----------
+  let port = null;
+  const onMessage = (msg) => {
+    if (msg && msg.type === "snap") {
+      send({
+        type: "snapshot",
+        snap: msg.snap,
+        frame: location.href,
+        top: window === window.top,
+        html: "<!doctype html>\n" + document.documentElement.outerHTML,
+        state: collectState(),
+      });
+    }
+    // msg.type === "config": режим и селекторы от сервера (понадобятся в Фазе 2).
+  };
+  const connect = () => {
+    if (port) return port;
+    try {
+      port = chrome.runtime.connect({ name: "pufferbot" });
+    } catch (_) {
+      return null; // расширение перезагружено — контекст недействителен
+    }
+    port.onDisconnect.addListener(() => { port = null; });
+    port.onMessage.addListener(onMessage);
+    return port;
+  };
+  const send = (msg) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const p = connect();
+      if (!p) return false;
+      try {
+        p.postMessage(msg);
+        return true;
+      } catch (_) {
+        port = null; // порт умер (перезапуск service worker) — пробуем переподключиться
+      }
+    }
+    return false;
+  };
+
+  // ---------- пачки событий ----------
   let buf = [];
   let flushTimer = null;
   const flush = () => {
@@ -84,10 +159,7 @@
     if (!buf.length) return;
     const batch = buf;
     buf = [];
-    try {
-      const p = window.__reconLog({ frame: location.href, events: batch });
-      if (p && p.catch) p.catch(() => {});
-    } catch (_) {}
+    send({ type: "events", frame: location.href, events: batch });
   };
   const push = (ev) => {
     if (ev.t == null) ev.t = Date.now();
@@ -95,7 +167,7 @@
     if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
   };
 
-  // Склейка частых изменений одного элемента (таймеры, анимации фитиля).
+  // Склейка частых изменений одного элемента (таймеры, анимация фитиля).
   const pending = new Map();
   setInterval(() => {
     if (!pending.size) return;
@@ -105,14 +177,14 @@
   const coalesce = (key, ev) => {
     const prev = pending.get(key);
     if (prev) {
-      ev.old = prev.old;           // первое старое значение в окне
-      ev.n = (prev.n || 1) + 1;    // сколько изменений склеено
+      ev.old = prev.old;        // первое старое значение в окне
+      ev.n = (prev.n || 1) + 1; // сколько изменений склеено
     }
     ev.t = Date.now();
     pending.set(key, ev);
   };
 
-  // --- MutationObserver ---
+  // ---------- MutationObserver ----------
   const obs = new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === "characterData") {
@@ -145,16 +217,13 @@
     attributes: true, attributeOldValue: true,
   });
 
-  // --- действия пользователя: как отправляется ответ ---
+  // ---------- действия пользователя: как отправляется ответ ----------
   window.addEventListener("keydown", (e) => {
     if (e.key === "F8") {
       e.preventDefault();
       push({ k: "marker", what: "snapshot" });
       flush();
-      try {
-        const p = window.__reconSnapshot();
-        if (p && p.catch) p.catch(() => {});
-      } catch (_) {}
+      send({ type: "snap-request" });
       return;
     }
     if (e.key === "Enter") {
@@ -169,28 +238,26 @@
   }, true);
 
   window.addEventListener("focusin", (e) => {
-    const t = e.target;
-    push({ k: "focus", p: path(t), a: attrs(t) });
+    push({ k: "focus", p: path(e.target), a: attrs(e.target) });
   }, true);
 
   window.addEventListener("submit", (e) => {
     push({ k: "submit", p: path(e.target), a: attrs(e.target) });
   }, true);
 
-  // --- общая информация о странице: есть ли canvas, iframe, shadow DOM ---
-  const pageInfo = () => {
-    let shadow = 0;
-    document.querySelectorAll("*").forEach((el) => { if (el.shadowRoot) shadow++; });
-    push({
-      k: "page",
-      title: document.title,
-      canvases: Array.from(document.querySelectorAll("canvas")).map((c) => ({
-        el: path(c), w: c.width, h: c.height,
-      })),
-      iframes: Array.from(document.querySelectorAll("iframe")).map((f) => f.src),
-      shadowRoots: shadow,
-      textLen: (document.body && document.body.innerText.length) || 0,
-    });
-  };
-  window.addEventListener("load", () => setTimeout(pageInfo, 1500));
+  // SPA-навигация (pushState) не даёт событий загрузки — следим за URL сами.
+  let lastUrl = location.href;
+  setInterval(() => {
+    if (location.href !== lastUrl) {
+      push({ k: "nav", old: lastUrl, url: location.href });
+      lastUrl = location.href;
+    }
+  }, 250);
+
+  push({ k: "nav", url: location.href, top: window === window.top, load: true });
+  window.addEventListener("load", () => setTimeout(() => {
+    const s = collectState();
+    push({ k: "page", title: s.title, canvases: s.canvases, iframes: s.iframes,
+           shadowRoots: s.shadowRoots, textLen: s.bodyTextLen });
+  }, 1500));
 })();

@@ -23,3 +23,12 @@ ANSWER_ACCEPTED: str | None = None
 ANSWER_REJECTED: str | None = None
 # Признак приватной комнаты по коду (SPEC п. 7.4). None => комната считается публичной.
 PRIVATE_ROOM: str | None = None
+
+
+def as_dict() -> dict[str, str | None]:
+    """Селекторы для передачи в расширение: единственный источник — этот файл."""
+    return {
+        name: value
+        for name, value in globals().items()
+        if name.isupper() and (value is None or isinstance(value, str))
+    }

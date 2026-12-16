@@ -22,10 +22,16 @@
 Окружение — `uv` (Python 3.12, см. `.python-version`).
 ```sh
 uv sync                                # зависимости
-uv run playwright install chromium     # браузер для Playwright
-uv run python -m pufferbot.recon       # Фаза 0: разведка
-uv run pytest                          # тесты
+uv run python -m pufferbot.recon       # Фаза 0: сервер разведки (данные шлёт расширение)
+uv run playwright install chromium     # только для тестов
+uv run pytest                          # тесты (включая сквозной тест расширения)
 ```
+
+## Архитектура (важно)
+Игра идёт в обычном Chrome пользователя: вход в комнату защищён Cloudflare Turnstile, который
+не пускает браузеры под управлением автоматизации. Обход/маскировку не делаем. Связь со
+страницей — расширение `extension/` (MV3) ↔ WebSocket `ws://127.0.0.1:8765/ws/ext` ↔ `pufferbot/bridge.py`
+(принимает только Origin нашего расширения). Playwright — только в тестах.
 
 ## Код
 Python 3.11+, type hints, `logging` вместо `print` в коде пакета, без глобального состояния вне `App`.

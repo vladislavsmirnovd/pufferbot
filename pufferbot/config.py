@@ -27,7 +27,6 @@ class LLMSettings(BaseModel):
 
 class GameSettings(BaseModel):
     url: str = "https://krillion.io"
-    profile_dir: Path = Path(".browser-profile")
     max_retries: int = Field(3, ge=0)
 
 

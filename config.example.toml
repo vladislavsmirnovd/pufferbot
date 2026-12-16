@@ -12,7 +12,6 @@ deadline_s = 6.5          # к этому моменту отвечаем луч
 
 [game]
 url = "https://krillion.io"
-profile_dir = ".browser-profile"
 max_retries = 3
 
 [bot]

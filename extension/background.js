@@ -1,0 +1,109 @@
+// PufferBot service worker: мост между content script на странице игры и локальной программой.
+// Сеть: только WebSocket на 127.0.0.1 (Конституция, ст. V).
+
+// По умолчанию совпадает с [panel] host/port в config.toml; меняется во всплывающем окне расширения.
+const DEFAULT_SERVER = "ws://127.0.0.1:8765/ws/ext";
+const MAX_QUEUE = 2000;
+const PING_MS = 20000;
+
+const state = { connected: false, serverUrl: DEFAULT_SERVER, sent: 0, dropped: 0 };
+const ports = new Set();
+let ws = null;
+let queue = [];
+let lastConfig = null;
+let reconnectTimer = null;
+let backoff = 1000;
+
+async function connectWs() {
+  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+  const { serverUrl } = await chrome.storage.local.get("serverUrl");
+  state.serverUrl = serverUrl || DEFAULT_SERVER;
+  try {
+    ws = new WebSocket(state.serverUrl);
+  } catch (_) {
+    ws = null;
+    scheduleReconnect();
+    return;
+  }
+  ws.onopen = () => {
+    state.connected = true;
+    backoff = 1000;
+    wsSend({ type: "hello", version: chrome.runtime.getManifest().version });
+    while (queue.length && wsSend(queue[0])) queue.shift();
+  };
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === "config") {
+      lastConfig = msg;
+      for (const p of ports) p.postMessage(msg);
+    }
+  };
+  ws.onclose = () => {
+    state.connected = false;
+    ws = null;
+    if (ports.size) scheduleReconnect(); // нет вкладок игры — не переподключаемся
+  };
+  ws.onerror = () => {}; // за ним всегда следует onclose
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connectWs(); }, backoff);
+  backoff = Math.min(backoff * 2, 5000);
+}
+
+function wsSend(msg) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(msg));
+  state.sent++;
+  return true;
+}
+
+function forward(msg) {
+  if (wsSend(msg)) return;
+  queue.push(msg);
+  if (queue.length > MAX_QUEUE) { queue.shift(); state.dropped++; }
+}
+
+setInterval(() => wsSend({ type: "ping", t: Date.now() }), PING_MS);
+
+async function snapshot(port) {
+  const tab = port.sender.tab;
+  const snap = `${Date.now()}-${tab.id}`;
+  forward({ type: "snap-start", snap, tab: tab.id, url: tab.url });
+  for (const p of ports) if (p.sender.tab && p.sender.tab.id === tab.id) p.postMessage({ type: "snap", snap });
+  try {
+    // Нужен activeTab: кликните по значку расширения на вкладке игры.
+    const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    forward({ type: "screenshot", snap, png });
+  } catch (e) {
+    forward({ type: "screenshot", snap, png: null, error: String((e && e.message) || e) });
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "pufferbot" || !port.sender.tab) return;
+  ports.add(port);
+  port.onDisconnect.addListener(() => ports.delete(port));
+  port.onMessage.addListener((msg) => {
+    if (msg.type === "snap-request") { snapshot(port); return; }
+    forward({ ...msg, tab: port.sender.tab.id, frameId: port.sender.frameId });
+  });
+  if (lastConfig) port.postMessage(lastConfig);
+  connectWs();
+});
+
+// Всплывающее окно: статус и адрес сервера.
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.type === "status") {
+    sendResponse({ ...state, queued: queue.length, tabs: ports.size });
+  } else if (msg.type === "set-server") {
+    chrome.storage.local.set({ serverUrl: msg.url || DEFAULT_SERVER }).then(() => {
+      if (ws) ws.close();
+      else connectWs();
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+});

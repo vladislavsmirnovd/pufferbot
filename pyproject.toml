@@ -5,15 +5,15 @@ description = "Автоответчик для режима Puffer Party на kr
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "playwright>=1.49",
     "httpx>=0.27",
     "fastapi>=0.115",
     "uvicorn>=0.32",
+    "websockets>=13",
     "pydantic-settings>=2.6",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "playwright>=1.49"]  # playwright — только для тестов расширения
 
 [tool.uv]
 package = false
