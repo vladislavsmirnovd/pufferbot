@@ -24,7 +24,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from pufferbot import selectors
-from pufferbot.bridge import ExtensionBridge, Message, extension_origin
+from pufferbot.bridge import Connection, ExtensionBridge, Message, extension_origin
 from pufferbot.config import load_settings
 
 log = logging.getLogger("pufferbot.recon")
@@ -67,7 +67,7 @@ class Recon:
         self._fh.write(json.dumps(event, ensure_ascii=False) + "\n")
         self.events += 1
 
-    async def handle(self, msg: Message) -> None:
+    async def handle(self, msg: Message, conn: Connection | None = None) -> None:
         kind = msg.get("type")
         if kind == "events":
             rt = _now_ms()

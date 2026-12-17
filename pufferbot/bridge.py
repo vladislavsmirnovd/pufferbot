@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,19 @@ log = logging.getLogger("pufferbot.bridge")
 EXTENSION_DIR = Path(__file__).resolve().parent.parent / "extension"
 
 Message = dict[str, Any]
-MessageHandler = Callable[[Message], Awaitable[None]]
+_conn_ids = itertools.count(1)
+
+
+@dataclass(eq=False)
+class Connection:
+    """Одно подключение расширения. client — постоянный ID экземпляра расширения (профиля
+    браузера) из hello; до hello и у старых версий расширения — ID этого подключения."""
+
+    ws: WebSocket
+    client: str = field(default_factory=lambda: f"conn-{next(_conn_ids)}")
+
+
+MessageHandler = Callable[[Message, Connection], Awaitable[None]]
 
 
 def extension_id_from_key(key_b64: str) -> str:
@@ -42,11 +56,13 @@ class ExtensionBridge:
         allowed_origin: str,
         handler: MessageHandler,
         greeting: Callable[[], list[Message]] = list,
+        on_hello: Callable[[Connection], Awaitable[None]] | None = None,
     ) -> None:
         self.allowed_origin = allowed_origin
         self.handler = handler
         self.greeting = greeting
-        self.connections: set[WebSocket] = set()
+        self.on_hello = on_hello
+        self.connections: set[Connection] = set()
 
     async def endpoint(self, ws: WebSocket) -> None:
         origin = ws.headers.get("origin")
@@ -55,7 +71,8 @@ class ExtensionBridge:
             await ws.close(code=1008)
             return
         await ws.accept()
-        self.connections.add(ws)
+        conn = Connection(ws)
+        self.connections.add(conn)
         log.info("Расширение подключено")
         try:
             for msg in self.greeting():
@@ -65,18 +82,34 @@ class ExtensionBridge:
                 if not isinstance(msg, dict):
                     continue
                 try:
-                    await self.handler(msg)
+                    if msg.get("type") == "hello":
+                        if isinstance(msg.get("client"), str) and msg["client"]:
+                            conn.client = msg["client"][:64]
+                        log.info("Расширение %s, клиент %s", msg.get("version"), conn.client)
+                        if self.on_hello:
+                            await self.on_hello(conn)
+                    await self.handler(msg, conn)
                 except Exception:
                     log.exception("Ошибка обработки сообщения %r", msg.get("type"))
         except WebSocketDisconnect:
             pass
         finally:
-            self.connections.discard(ws)
-            log.info("Расширение отключилось")
+            self.connections.discard(conn)
+            log.info("Расширение отключилось (клиент %s)", conn.client)
+
+    async def _send(self, conn: Connection, msg: Message) -> None:
+        try:
+            await conn.ws.send_json(msg)
+        except Exception:
+            self.connections.discard(conn)
 
     async def broadcast(self, msg: Message) -> None:
-        for ws in list(self.connections):
-            try:
-                await ws.send_json(msg)
-            except Exception:
-                self.connections.discard(ws)
+        for conn in list(self.connections):
+            await self._send(conn, msg)
+
+    async def send_to(self, client: str, msg: Message) -> bool:
+        """Отправить всем подключениям одного клиента (обычно одно). False — клиента нет."""
+        targets = [c for c in self.connections if c.client == client]
+        for conn in targets:
+            await self._send(conn, msg)
+        return bool(targets)

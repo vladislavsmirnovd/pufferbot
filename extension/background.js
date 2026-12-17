@@ -15,8 +15,27 @@ const panelPorts = new Set(); // боковая панель (sidepanel.html)
 let ws = null;
 let queue = [];
 let lastConfig = null;
-let lastBot = null;
-let lastPanel = null;
+const lastBot = new Map();   // вкладка → последний режим бота для неё
+const lastPanel = new Map(); // вкладка → последнее состояние панели
+let clientId = null;         // постоянный ID этого экземпляра расширения (профиля браузера)
+
+// Одна программа ведёт вкладки из разных браузеров: сервер различает их по clientId,
+// а внутри браузера — по номеру вкладки.
+async function getClientId() {
+  if (clientId) return clientId;
+  const got = await chrome.storage.local.get("clientId");
+  clientId = got.clientId || crypto.randomUUID();
+  if (!got.clientId) await chrome.storage.local.set({ clientId });
+  return clientId;
+}
+
+const isTop = (p) => p.sender.frameId === 0;
+const gameTabs = () => new Set([...ports].filter(isTop).map((p) => p.sender.tab.id));
+// Команды вкладке — только её верхнему фрейму (там игра): iframe ответили бы «not_game»
+// и могли бы опередить настоящее подтверждение ввода.
+function toTab(tab, msg) {
+  for (const p of ports) if (isTop(p) && p.sender.tab.id === tab) p.postMessage(msg);
+}
 
 // Значок расширения открывает боковую панель рядом с игрой.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -27,6 +46,8 @@ async function connectWs() {
   if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
   const { serverUrl } = await chrome.storage.local.get("serverUrl");
   state.serverUrl = serverUrl || DEFAULT_SERVER;
+  const client = await getClientId();
+  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
   try {
     ws = new WebSocket(state.serverUrl);
   } catch (e) {
@@ -39,20 +60,25 @@ async function connectWs() {
     state.connected = true;
     state.lastError = null;
     backoff = 1000;
-    wsSend({ type: "hello", version: chrome.runtime.getManifest().version });
+    wsSend({ type: "hello", version: chrome.runtime.getManifest().version, client });
     drain();
   };
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
-    if (msg.type === "panel") { // состояние для боковой панели — только ей
-      lastPanel = msg;
+    if (msg.type === "panel" || msg.type === "panel-close") { // для боковой панели — только ей
+      if (msg.type === "panel") lastPanel.set(msg.tab, msg);
+      else lastPanel.delete(msg.tab);
       for (const p of panelPorts) p.postMessage(msg);
       return;
     }
     if (msg.type === "config") lastConfig = msg;
-    if (msg.type === "bot") lastBot = msg;
-    for (const p of ports) p.postMessage(msg); // config, bot, type — во все вкладки игры
+    if (typeof msg.tab === "number") { // bot, type — только своей вкладке
+      if (msg.type === "bot") lastBot.set(msg.tab, msg);
+      toTab(msg.tab, msg);
+      return;
+    }
+    for (const p of ports) p.postMessage(msg); // config — во все вкладки игры
   };
   ws.onclose = (ev) => {
     if (state.connected || !state.lastError) {
@@ -62,9 +88,9 @@ async function connectWs() {
     state.connected = false;
     ws = null;
     // Сервер ушёл — бот на странице выключается, пока не придёт новый режим.
-    lastBot = { type: "bot", mode: "off" };
-    for (const p of ports) p.postMessage(lastBot);
-    lastPanel = null;
+    lastBot.clear();
+    for (const p of ports) p.postMessage({ type: "bot", mode: "off" });
+    lastPanel.clear();
     for (const p of panelPorts) p.postMessage({ type: "panel-gone" });
     if (ports.size || panelPorts.size) scheduleReconnect(); // никого нет — не переподключаемся
   };
@@ -121,7 +147,12 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === "pufferbot-panel") { connectPanel(port); return; }
   if (port.name !== "pufferbot" || !port.sender.tab) return;
   ports.add(port);
-  port.onDisconnect.addListener(() => ports.delete(port));
+  const tab = port.sender.tab.id;
+  port.onDisconnect.addListener(() => {
+    ports.delete(port);
+    // Страница вкладки закрыта или перезагружена — сервер закрывает её сессию.
+    if (isTop(port)) forward({ type: "tab-closed", tab });
+  });
   port.onMessage.addListener((msg) => {
     if (msg.type === "hb") { connectWs(); return; } // пульс вкладки: не пересылаем
     if (msg.type === "snap-request") { snapshot(port); return; }
@@ -129,7 +160,7 @@ chrome.runtime.onConnect.addListener((port) => {
     forward({ ...msg, tab: port.sender.tab.id, frameId: port.sender.frameId });
   });
   if (lastConfig) port.postMessage(lastConfig);
-  if (lastBot) port.postMessage(lastBot);
+  if (lastBot.has(tab)) port.postMessage(lastBot.get(tab));
   connectWs();
 });
 
@@ -147,14 +178,14 @@ function connectPanel(port) {
   port.onMessage.addListener((msg) => {
     if (msg && msg.type === "cmd" && !wsSend(msg)) port.postMessage({ type: "cmd-failed", cmd: msg.cmd });
   });
-  if (lastPanel) port.postMessage(lastPanel);
+  for (const msg of lastPanel.values()) port.postMessage(msg);
   connectWs();
 }
 
 // Боковая панель: статус соединения и адрес сервера.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "status") {
-    sendResponse({ ...state, queued: queue.length, tabs: ports.size,
+    sendResponse({ ...state, queued: queue.length, tabs: gameTabs().size,
                    version: chrome.runtime.getManifest().version });
   } else if (msg.type === "set-server") {
     chrome.storage.local.set({ serverUrl: msg.url || DEFAULT_SERVER }).then(() => {

@@ -1,8 +1,9 @@
 """Точка входа: uv run python -m pufferbot [--mode off|suggest|auto]
 
-Поднимает локальный сервер для расширения и прогревает модель. Управление — в боковой панели
-расширения (значок PufferBot); запасной вариант — команды в терминале:
-a — Auto, s — Suggest, o — Off, 1…9 — отправить кандидата.
+Поднимает локальный сервер для расширения и прогревает модель. Одна программа ведёт сколько
+угодно вкладок игры, в том числе из разных браузеров. Управление — в боковой панели расширения
+(значок PufferBot); запасной вариант — команды в терминале: a — Auto, s — Suggest, o — Off
+(для всех вкладок), 1…9 — отправить кандидата во вкладке, где сейчас мой ход.
 """
 
 from __future__ import annotations
@@ -49,11 +50,11 @@ def build_server(app: App, read_stdin: bool) -> FastAPI:
 def _on_line(app: App, line: str) -> None:
     cmd = line.strip().lower()
     if cmd in ("a", "auto"):
-        asyncio.ensure_future(app.set_mode("auto", "терминал"))
+        asyncio.ensure_future(app.set_mode_all("auto"))
     elif cmd in ("s", "suggest"):
-        asyncio.ensure_future(app.set_mode("suggest", "терминал"))
+        asyncio.ensure_future(app.set_mode_all("suggest"))
     elif cmd in ("o", "off"):
-        asyncio.ensure_future(app.set_mode("off", "терминал"))
+        asyncio.ensure_future(app.set_mode_all("off"))
     elif cmd.isdigit():
         asyncio.ensure_future(app.send_candidate(int(cmd)))
     elif cmd:
@@ -69,7 +70,7 @@ def main() -> None:
     args = parser.parse_args()
 
     app = App(settings)
-    app.requested_mode = args.mode
+    app.default_mode = args.mode
     log.info("PufferBot: режим %s, модель %s, сервер ws://%s:%d/ws/ext",
              args.mode, settings.llm.model, settings.panel.host, settings.panel.port)
     log.info("Откройте krillion.io/party в Chrome с расширением PufferBot; панель — по клику на значок "

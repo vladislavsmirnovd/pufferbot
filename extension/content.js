@@ -125,7 +125,9 @@
         buf.push(...pre);
         flush();
       } else if (serverMode === "game") {
-        startGame(msg.selectors || {});
+        // Игра — в верхнем фрейме; рекламные iframe молчат, чтобы не сбивать состояние.
+        if (window === window.top) startGame(msg.selectors || {});
+        else serverMode = null;
       }
       pre = [];
       return;

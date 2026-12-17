@@ -1,5 +1,7 @@
 // Боковая панель PufferBot (SPEC п. 6): состояние приходит с сервера через background.js,
 // команды уходят туда же. Текст со страницы игры выводится только через textContent.
+// Вкладок игры может быть несколько: панель показывает активную вкладку своего окна,
+// а если она не игровая — выбранную в переключателе.
 
 const $ = (id) => document.getElementById(id);
 const GAME = {
@@ -14,7 +16,10 @@ const REASON = { not_found: "нет в списке игры (no echo)", duplica
 const TAG = { used: "назван", sent: "отправлен", skip: "не по буквам" };
 
 let port = null;
-let snap = null;   // последнее состояние с сервера (type: "panel")
+const snaps = new Map(); // вкладка → последнее состояние с сервера (type: "panel")
+let snap = null;         // состояние показываемой вкладки
+let activeTab = null;    // активная вкладка окна, где открыта панель
+let pinned = null;       // вкладка, выбранная в переключателе
 let link = null;   // статус соединения расширение ↔ сервер
 let sendable = []; // кандидаты, доступные по клавишам 1…9
 let dragging = false; // пользователь двигает слайдер — не перетираем значение с сервера
@@ -24,8 +29,9 @@ const drawn = {};  // ключ уже нарисованного по разде
 function connect() {
   port = chrome.runtime.connect({ name: "pufferbot-panel" });
   port.onMessage.addListener((m) => {
-    if (m.type === "panel") snap = m;
-    else if (m.type === "panel-gone") snap = null;
+    if (m.type === "panel") snaps.set(m.tab, m);
+    else if (m.type === "panel-close") snaps.delete(m.tab);
+    else if (m.type === "panel-gone") snaps.clear();
     else if (m.type === "cmd-failed") note("Нет связи с программой — команда не отправлена");
     render();
   });
@@ -34,7 +40,24 @@ function connect() {
 
 function cmd(name, value) {
   if (!port) connect();
-  port.postMessage({ type: "cmd", cmd: name, value });
+  port.postMessage({ type: "cmd", cmd: name, value, tab: snap ? snap.tab : null });
+}
+
+function pickSnap() {
+  if (activeTab != null && snaps.has(activeTab)) return snaps.get(activeTab);
+  if (pinned != null && snaps.has(pinned)) return snaps.get(pinned);
+  return snaps.size ? snaps.values().next().value : null;
+}
+
+const tabLabel = (s) => (s.player ? `${s.player}` : `вкладка ${s.tab}`) +
+  (s.game === "my_turn" ? " — мой ход" : "");
+
+async function refreshActive() {
+  try {
+    const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTab = t ? t.id : null;
+  } catch (_) { activeTab = null; }
+  render();
 }
 
 let localNote = "";
@@ -50,14 +73,26 @@ function changed(section, value) {
 function setDot(el, text, cls) { el.textContent = text; el.className = "dot " + (cls || "dim"); }
 
 function render() {
+  snap = pickSnap();
   const online = !!(link && link.connected && snap);
+  // переключатель вкладок — когда их больше одной
+  $("sessRow").hidden = snaps.size < 2;
+  if (snaps.size >= 2 && changed("sess", [[...snaps.values()].map((s) => [s.tab, tabLabel(s)]), snap && snap.tab])) {
+    const sel = $("sess");
+    sel.replaceChildren();
+    for (const s of snaps.values()) {
+      const o = document.createElement("option");
+      o.value = String(s.tab); o.textContent = tabLabel(s); o.selected = snap && s.tab === snap.tab;
+      sel.append(o);
+    }
+  }
   // статус
   if (link) {
     setDot($("sServer"), link.connected ? "подключён" : "нет связи", link.connected ? "ok" : "bad");
     $("ver").textContent = "v" + link.version;
   }
   if (!online) {
-    setDot($("sModel"), "—"); setDot($("sRoom"), "—"); $("sGame").textContent = "—";
+    setDot($("sModel"), "—"); setDot($("sRoom"), "—"); $("sGame").textContent = "—"; $("sPlayer").textContent = "—";
   } else {
     const l = snap.llm;
     setDot($("sModel"), `${l.model} · ${l.status}`, l.ready ? "ok" : (l.status.startsWith("ошибка") ? "bad" : "warn"));
@@ -65,6 +100,7 @@ function render() {
     else setDot($("sRoom"), snap.private ? "приватная" : "не приватная — бот выключен", snap.private ? "ok" : "bad");
     $("sGame").textContent = GAME[snap.game] + (snap.game === "their_turn" && snap.holder ? `: ${snap.holder}` : "");
     $("sGame").className = snap.game === "my_turn" ? "ok" : "";
+    $("sPlayer").textContent = (snap.player || "—") + (snaps.size > 1 ? ` · вкладок игры: ${snaps.size}` : "");
   }
 
   // режим
@@ -74,7 +110,8 @@ function render() {
   }
   let modeNote = localNote;
   if (!modeNote && online && snap.mode !== snap.effective) modeNote = "Бот работает только в приватной комнате — сейчас Off.";
-  if (!modeNote && !online) modeNote = "Запустите программу: uv run python -m pufferbot";
+  if (!modeNote && !online) modeNote = link && link.connected
+    ? "Откройте вкладку игры krillion.io/party" : "Запустите программу: uv run python -m pufferbot";
   $("modeNote").textContent = modeNote;
   $("modeNote").className = "hint " + (modeNote ? "warn" : "");
 
@@ -188,6 +225,13 @@ $("log").addEventListener("scroll", () => {
   const box = $("log");
   stickLog = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
 });
+$("sess").addEventListener("change", () => {
+  pinned = Number($("sess").value);
+  chrome.tabs.update(pinned, { active: true }).catch(() => {}); // перейти к этой вкладке
+  render();
+});
+chrome.tabs.onActivated.addListener(refreshActive);
+chrome.windows.onFocusChanged.addListener(refreshActive);
 $("refreshModels").addEventListener("click", () => cmd("models"));
 $("save").addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "set-server", url: $("url").value.trim() });
@@ -211,5 +255,6 @@ async function pollLink() {
 }
 
 connect();
+refreshActive();
 pollLink();
 setInterval(pollLink, 1000); // заодно не даёт service worker заснуть, пока панель открыта
