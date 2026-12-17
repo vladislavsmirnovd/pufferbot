@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>PufferBot</title>
+  <!-- шипы -->
+  <g fill="#e0a21b" stroke="#7a4a06" stroke-width="3" stroke-linejoin="round">
+    <polygon points="97.6,60.4 113.0,66.0 97.6,71.6"/>
+    <polygon points="95.6,78.9 106.2,91.5 90.0,88.7"/>
+    <polygon points="84.7,94.0 87.5,110.2 74.9,99.6"/>
+    <polygon points="67.6,101.6 62.0,117.0 56.4,101.6"/>
+    <polygon points="49.1,99.6 36.5,110.2 39.3,94.0"/>
+    <polygon points="39.3,38.0 36.5,21.8 49.1,32.4"/>
+    <polygon points="56.4,30.4 62.0,15.0 67.6,30.4"/>
+    <polygon points="74.9,32.4 87.5,21.8 84.7,38.0"/>
+    <polygon points="90.0,43.3 106.2,40.5 95.6,53.1"/>
+  </g>
+  <!-- хвост -->
+  <path d="M28 66 L6 48 Q2 66 6 84 Z" fill="#4da3ff" stroke="#123a66" stroke-width="4" stroke-linejoin="round"/>
+  <!-- тело -->
+  <circle cx="62" cy="66" r="38" fill="#ffcc4d" stroke="#7a4a06" stroke-width="4"/>
+  <ellipse cx="64" cy="84" rx="24" ry="13" fill="#fff1c7"/>
+  <!-- плавник -->
+  <path d="M52 70 Q44 84 58 84 Z" fill="#4da3ff" stroke="#123a66" stroke-width="3" stroke-linejoin="round"/>
+  <!-- глаз -->
+  <circle cx="76" cy="54" r="11" fill="#ffffff" stroke="#7a4a06" stroke-width="3"/>
+  <circle cx="79" cy="55" r="5.5" fill="#1b1f28"/>
+  <circle cx="81" cy="52.5" r="1.8" fill="#ffffff"/>
+  <!-- рот -->
+  <ellipse cx="98" cy="72" rx="4" ry="5" fill="#c0392b" stroke="#7a4a06" stroke-width="2.5"/>
+</svg>

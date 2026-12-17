@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PufferBot",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "PufferBot для Puffer Party на krillion.io: читает страницу игры и связывается с локальной программой.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3JbXElogymt/ymtjl2NI6rm0tZorhPgPXSWlqtHG1k9sPr/kmFlBwJjS5dJ31ZeQ4+4bV3RGlkB7kKL/fdW+Gby09hALYuHDYk7G7cS2uwVr/mrYgp0Tg0D/f6Qhc3lsc0MUrc8HrndUJDMDohF8Y2sXuIq3YVpkJvPclWELnm+kS2jV0VLprZFHbwQ1R80FliW1PvwOkx+NKOrc5hH/pJKgsA3j9LMbagKh1wfqCZ6yzOirhcVCOxnyAGnpiE514gv8nsia80XIkITK68Z0PIkxb9T46GugRMjy5o1zQQEXVchZ0mBcg0Ok6g235jE9QMD+m3AhC4XsZ+hUbFyWYwIDAQAB",
   "permissions": [
@@ -31,10 +31,21 @@
     }
   ],
   "action": {
-    "default_title": "PufferBot — открыть панель"
+    "default_title": "PufferBot — открыть панель",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
   },
   "side_panel": {
     "default_path": "sidepanel.html"
   },
-  "minimum_chrome_version": "116"
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
 }

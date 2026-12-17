@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>PufferBot (16 px)</title>
+  <g fill="#e0a21b" stroke="#6b3f00" stroke-width="7" stroke-linejoin="round">
+    <polygon points="99.0,55.5 120.0,64.0 99.0,72.5"/>
+    <polygon points="94.2,84.1 103.0,105.0 82.1,96.2"/>
+    <polygon points="70.5,101.0 62.0,122.0 53.5,101.0"/>
+    <polygon points="41.9,96.2 21.0,105.0 29.8,84.1"/>
+    <polygon points="29.8,43.9 21.0,23.0 41.9,31.8"/>
+    <polygon points="53.5,27.0 62.0,6.0 70.5,27.0"/>
+    <polygon points="82.1,31.8 103.0,23.0 94.2,43.9"/>
+  </g>
+  <path d="M26 64 L2 40 L2 88 Z" fill="#4da3ff" stroke="#123a66" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="62" cy="64" r="40" fill="#ffcc4d" stroke="#6b3f00" stroke-width="8"/>
+  <circle cx="78" cy="54" r="17" fill="#ffffff"/>
+  <circle cx="82" cy="56" r="10" fill="#1b1f28"/>
+</svg>
